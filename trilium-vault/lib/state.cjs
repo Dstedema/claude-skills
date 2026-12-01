@@ -5,6 +5,8 @@
 //                           plugin's start hook ran. The sharepoint-vault
 //                           plugin looks for it and then keeps its own vault
 //                           rules to itself: one set of rules, Trilium's.
+//   queue/, apart/, lock,   the queue of writes that couldn't reach Trilium
+//   tmp/                    (queue.cjs).
 "use strict";
 
 const fs = require("node:fs");

@@ -62,7 +62,9 @@ function request(url, { method = "GET", headers = {}, body, timeoutMs = 8000 } =
       return reject(Object.assign(new Error(`ongeldig adres: ${url}`), { cause: err }));
     }
     const lib = u.protocol === "https:" ? https : http;
-    const req = lib.request(u, { method, headers, rejectUnauthorized: false }, (res) => {
+    // A connection of its own per request: one kept from before may have been
+    // closed by Trilium or the ingress since, and would look like no answer.
+    const req = lib.request(u, { method, headers, rejectUnauthorized: false, agent: false }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => {
@@ -112,8 +114,12 @@ class Refused extends Error {
 
 /** A refused token (or a proxy in front that lets nobody in). */
 const tokenRefused = (status) => status === 401 || status === 403;
-/** Statuses that say "not now" rather than "not this". */
-const notNow = (status) => status >= 500 || status === 408 || status === 429;
+/**
+ * Trilium saying no to what was asked: a 4xx, except the ones that are about
+ * who asks or when (the token, a proxy's login, too late, too busy). Anything
+ * else that isn't a 2xx (a redirect to a login page, a 5xx) is no answer.
+ */
+const saysNo = (status) => status >= 400 && status < 500 && ![401, 403, 407, 408, 425, 429].includes(status);
 
 /**
  * Null when Trilium answers with this token, else why not, in a few words.
@@ -150,23 +156,182 @@ function etapi(s, { timeoutMs = TOOL_TIMEOUT_MS } = {}) {
       throw new NoAnswer(whyNot(err, s.url, timeoutMs));
     }
     if (res.ok) return res.text;
-    let message = res.text.slice(0, 300);
+    // Trilium's own errors are JSON with a message; anything else is some page.
+    let said = "";
     try {
-      message = JSON.parse(res.text).message || message;
+      said = String(JSON.parse(res.text).message || "");
     } catch {
-      // not JSON: keep the text
+      // not JSON
     }
     if (tokenRefused(res.status)) throw new NoAnswer(`het ETAPI-token wordt geweigerd (${res.status})`, res.status);
-    if (notNow(res.status)) throw new NoAnswer(`Trilium antwoordt met HTTP ${res.status}${message ? `: ${message}` : ""}`, res.status);
-    throw new Refused(`Trilium ${res.status}: ${message}`, res.status);
+    if (!saysNo(res.status)) throw new NoAnswer(`Trilium antwoordt met HTTP ${res.status}${said ? `: ${said}` : ""}`, res.status);
+    throw new Refused(`Trilium ${res.status}: ${said || res.text.slice(0, 300)}`, res.status);
   }
 
-  const getJson = async (path) => {
-    const raw = await call("GET", path);
-    return raw ? JSON.parse(raw) : null;
-  };
+  /** An answer that should be JSON. A page from something in between is no answer. */
+  function parse(raw) {
+    try {
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      throw new NoAnswer("het antwoord is geen JSON: op dit adres antwoordt iets anders dan Trilium");
+    }
+  }
 
-  return { call, getJson };
+  const getJson = async (path) => parse(await call("GET", path));
+
+  return { call, getJson, parse };
 }
 
-module.exports = { DEFAULT_URL, TOOL_TIMEOUT_MS, etapiBase, settings, request, problem, etapi, NoAnswer, Refused };
+/**
+ * The vault in Trilium: the ETAPI plus the two kinds of write, each as one job
+ * (see queue.cjs) that can be done again without doing it twice.
+ *
+ * write(job, { check }) throws NoAnswer when Trilium didn't answer (the job can
+ * wait) and Refused when Trilium said no to it (waiting won't help). With
+ * `check` the job may have reached Trilium before: it first looks at what is
+ * there and only writes what is still missing.
+ */
+function vault(s, opts) {
+  const { call, getJson, parse } = etapi(s, opts);
+
+  /** The note, or null when Trilium has no note with this id. */
+  async function find(noteId) {
+    try {
+      return await getJson(`/notes/${noteId}`);
+    } catch (err) {
+      if (err instanceof Refused && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  let dirNote = null;
+  /**
+   * The note new notes go under: notesDir at the root, made once when missing.
+   * Trilium's search ignores "only under root" and compares titles without
+   * case, so a note with that title deeper in the tree comes back too: only a
+   * direct child of the root counts.
+   */
+  function notesDir({ again = false } = {}) {
+    if (again) dirNote = null;
+    if (!dirNote) {
+      const params = new URLSearchParams({ search: `note.title = "${s.notesDir}"`, limit: "50" });
+      dirNote = getJson(`/notes?${params}`)
+        .then(async (found) => {
+          const hit = ((found && found.results) || []).find(
+            (n) => (n.parentNoteIds || []).includes("root") && String(n.title).trim().toLowerCase() === s.notesDir.toLowerCase(),
+          );
+          if (hit) return hit.noteId;
+          const made = parse(await call("POST", "/create-note", { json: { parentNoteId: "root", title: s.notesDir, type: "text", content: "" } }));
+          if (!made || !made.note || !made.note.noteId) throw new NoAnswer("een onverwacht antwoord op het maken van een notitie");
+          return made.note.noteId;
+        })
+        .catch((err) => {
+          dirNote = null;
+          throw err;
+        });
+    }
+    return dirNote;
+  }
+
+  /** Change a note that exists. Trilium saves a revision first; when that fails, nothing is changed. */
+  async function change(noteId, { content, title }) {
+    try {
+      await call("POST", `/notes/${noteId}/revision`);
+    } catch (err) {
+      if (err instanceof Refused) err.message = `Geen revisie kunnen bewaren, dus niets gewijzigd: ${err.message}`;
+      throw err;
+    }
+    if (content !== undefined) await call("PUT", `/notes/${noteId}/content`, { text: content });
+    if (title !== undefined) {
+      try {
+        await call("PATCH", `/notes/${noteId}`, { json: { title } });
+      } catch (err) {
+        if (err instanceof Refused && content !== undefined) {
+          err.message = `De inhoud is vervangen (de vorige versie staat als revisie in Trilium), maar de titel wijzigen mislukte: ${err.message}`;
+        }
+        throw err;
+      }
+    }
+  }
+
+  /** The note is there: write only what differs from the job. */
+  async function settle(note, job) {
+    const todo = {};
+    if (job.title !== undefined && note.title !== job.title) todo.title = job.title;
+    if (job.content !== undefined && (await call("GET", `/notes/${job.noteId}/content`)) !== job.content) todo.content = job.content;
+    if (todo.title !== undefined || todo.content !== undefined) await change(job.noteId, todo);
+  }
+
+  async function create(job, { check }) {
+    if (check) {
+      const there = await find(job.noteId);
+      if (there) {
+        await settle(there, job);
+        return { noteId: job.noteId };
+      }
+    }
+    const post = async (parent) => {
+      try {
+        const made = parse(await call("POST", "/create-note", { json: { parentNoteId: parent, title: job.title, type: "text", content: job.content, noteId: job.noteId } }));
+        return { noteId: (made && made.note && made.note.noteId) || job.noteId, parent };
+      } catch (err) {
+        // 409: a note with this id exists, so an earlier try got through after all.
+        const there = err instanceof Refused && err.status === 409 ? await find(job.noteId) : null;
+        if (!there) throw err;
+        await settle(there, job);
+        return { noteId: job.noteId };
+      }
+    };
+
+    if (job.parentNoteId) {
+      try {
+        return await post(job.parentNoteId);
+      } catch (err) {
+        // Trilium answers a parent that doesn't exist with a 500: that is a
+        // refusal of this note, not Trilium being away.
+        if (err instanceof NoAnswer && err.status >= 500 && (await find(job.parentNoteId)) === null) {
+          throw new Refused(`de bovenliggende notitie ${job.parentNoteId} bestaat niet in Trilium`, 404);
+        }
+        throw err;
+      }
+    }
+    const dir = await notesDir();
+    try {
+      return await post(dir);
+    } catch (err) {
+      // The remembered notes-dir note may have been removed in Trilium since
+      // (a 500, see above): look it up again, and try there if it is another.
+      if (!(err.status === 400 || err.status === 404 || err.status >= 500)) throw err;
+      const now = await notesDir({ again: true });
+      if (now === dir) throw err;
+      return post(now);
+    }
+  }
+
+  async function update(job, { check }) {
+    if (!check) return change(job.noteId, job);
+    const note = await find(job.noteId);
+    if (!note) throw new Refused(`Geen revisie kunnen bewaren, dus niets gewijzigd: de notitie ${job.noteId} bestaat niet in Trilium`, 404);
+    return settle(note, job);
+  }
+
+  const write = (job, { check = false } = {}) => (job.op === "create" ? create(job, { check }) : update(job, { check }));
+
+  /**
+   * Is it Trilium that answers here, and does it take this token? Asked before
+   * a waiting job is given up on: a wrong address answers every request with a
+   * 404 too, and that is not Trilium refusing a note.
+   */
+  async function isTrilium() {
+    try {
+      const info = await getJson("/app-info");
+      return !!(info && info.appVersion);
+    } catch {
+      return false;
+    }
+  }
+
+  return { call, getJson, write, isTrilium };
+}
+
+module.exports = { DEFAULT_URL, TOOL_TIMEOUT_MS, etapiBase, settings, request, problem, etapi, vault, NoAnswer, Refused };

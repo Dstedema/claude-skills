@@ -17,6 +17,22 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
   to 45 s), the rule and the tools say so. There is no other vault to fall back
   on. Trilium's certificate is never checked (`lib/trilium.cjs`): a self-signed
   one is fine.
+  **The queue.** A write that can't reach Trilium (no connection, too late, a
+  5xx, a redirect to a login page, a refused token) waits in
+  `~/.local/state/trilium-vault/queue/`, one JSON file per job, and the tool
+  says so with how many wait. It is written, oldest first, at the next call
+  that reaches Trilium and at the start of every session (the start hook, at
+  most 20 s), before anything newer. A new note gets its id from the tool
+  before anything is sent, and Trilium is told to use it: the id a session gets
+  for a waiting note is the note's id, so it can be updated while it waits (the
+  change joins the waiting job) and afterwards. That id is also why nothing is
+  written twice: a job that went out before first asks whether the note is
+  there, and an update first compares with what is there. What Trilium refuses
+  (a 4xx that is about the note) is moved to `apart/` with the reason and
+  reported; it doesn't hold up the rest, and nothing writes it again by itself.
+  A note under a parent that no longer exists is refused that way too. Reading
+  never comes from the queue. One process writes the queue out at a time
+  (`lock`); a lock left by a dead process is taken over.
   Set it once per machine in `/config` (or `/plugin configure
   trilium-vault@jarvis`): `trilium_url`, `trilium_token` (kept in Claude Code's
   secure storage), `notes_dir` (the note at the root that new notes go under,
