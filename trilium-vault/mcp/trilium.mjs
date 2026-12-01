@@ -422,7 +422,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (input) => {
         reply(rid, {
           protocolVersion: params?.protocolVersion || "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: "trilium", version: "0.2.0" },
+          serverInfo: { name: "trilium", version: "0.3.0" },
         });
         return;
       case "ping":

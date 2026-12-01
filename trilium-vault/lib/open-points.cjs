@@ -96,6 +96,30 @@ function sessionPlace(env = process.env, cwd = process.cwd()) {
   return { project: cleanProject(project) || GENERAL, folder, session: /^[0-9a-f-]{36}$/.test(session) ? session : "" };
 }
 
+/**
+ * Whether this session gets the rules about open points. JARVIS marks its own
+ * runs (JARVIS_RUN = the tool profile): its watchers, queued tasks and the log
+ * round don't, or every round would start with a call; its chat does.
+ */
+function wantsRules(env = process.env) {
+  const run = String(env.JARVIS_RUN || "").trim();
+  return !run || run.startsWith("${") || run === "chat";
+}
+
+/** The rule at the start of a session. */
+const START_RULE = [
+  "trilium-vault rule — OPEN POINTS: before you start, look with open_points what is still open for this",
+  "project (the trilium tools; one line per point). They are what earlier sessions left for later."
+].join(" ");
+
+/** The rule after a commit. */
+const COMMIT_RULE = [
+  "Open points: if you leave something for later (a deferred improvement, a check still to do, a question for",
+  "Dennis that needn't be answered now), put it in the vault with add_open_point, one line; not what you still do",
+  "yourself in this session, not what is a Jira ticket already. If you solved an open point, close it with",
+  "close_open_point (klaar, with how in one line)."
+].join(" ");
+
 /** A note's labels as name → value (the first of a name counts). */
 function labelsOf(note) {
   const out = {};
@@ -169,6 +193,9 @@ module.exports = {
   textToHtml,
   today,
   sessionPlace,
+  wantsRules,
+  START_RULE,
+  COMMIT_RULE,
   labelsOf,
   isPoint,
   search,

@@ -1,7 +1,7 @@
 {
   "name": "trilium-vault",
-  "description": "The second brain / instruction vault in Trilium Notes: tools to search, read, create and update notes through Trilium's ETAPI, and the rules to consult the vault first and to update it after every commit. A write that cannot reach Trilium waits in a queue on the machine and is written later.",
-  "version": "0.1.0",
+  "description": "The second brain / instruction vault in Trilium Notes: tools to search, read, create and update notes through Trilium's ETAPI, one list of open points over all sessions, and the rules to consult the vault first and to update it after every commit. A write that cannot reach Trilium waits in a queue on the machine and is written later.",
+  "version": "0.2.0",
   "author": {
     "name": "Dennis Stedema",
     "email": "dennis.stedema@bebovloeren.nl"
