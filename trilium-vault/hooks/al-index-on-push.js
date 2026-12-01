@@ -8,13 +8,14 @@
 // to a log file; Claude gets one line saying it started and where the log is.
 //
 // Only after a push (not every commit): what goes to Trilium is what is shared.
-// Does nothing unless: the vault is set to trilium, the repo has an app.json, and `jarvis_dir`
-// points to a Jarvis checkout that has the indexer and its node_modules.
+// Does nothing unless the repo has an app.json; without a `jarvis_dir` that points to a Jarvis
+// checkout with the indexer and its node_modules, it says the code was not indexed.
+// The indexer is told not to check Trilium's certificate, as this plugin never does.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, execFileSync } = require("node:child_process");
-const { vaultKind, triliumSettings } = require("./vault-kind");
+const { settings } = require("../lib/trilium.cjs");
 
 let data = "";
 process.stdin.on("data", (c) => (data += c));
@@ -29,7 +30,6 @@ process.stdin.on("end", () => {
 function run(input) {
   const cmd = (input.tool_input && input.tool_input.command) || "";
   if (!/\bgit\b[^\n|;&]*\bpush\b/.test(cmd) || /--dry-run|(^|\s)-n(\s|$)/.test(cmd)) return;
-  if (vaultKind() !== "trilium") return;
 
   const root = repoRoot(workingDir(cmd, input.cwd || process.cwd()));
   if (!root || !isAlRepo(root)) return;
@@ -38,13 +38,11 @@ function run(input) {
   const problem = jarvisProblem(jarvis);
   if (problem) {
     say(`AL-code van ${path.basename(root)} is NIET naar Trilium (AL Codebases) geïndexeerd: ${problem}. ` +
-      "Stel de plugin-optie jarvis_dir in (/plugin configure sharepoint-vault@jarvis) of draai `npm run al:index -- <repo>` in Jarvis.");
+      "Stel de plugin-optie jarvis_dir in (/plugin configure trilium-vault@jarvis) of draai `npm run al:index -- <repo>` in Jarvis.");
     return;
   }
 
-  const { url, token } = triliumSettings();
-  const insecure = /^(1|true|yes)$/i.test((process.env.CLAUDE_PLUGIN_OPTION_TRILIUM_INSECURE_TLS || "").trim()) ||
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0";
+  const { url, token } = settings();
   const log = logFile(root);
   const out = fs.openSync(log, "a");
   fs.writeSync(out, `\n=== ${new Date().toISOString()} al:index ${root}\n`);
@@ -58,7 +56,7 @@ function run(input) {
       ...process.env,
       TRILIUM_URL: url,
       TRILIUM_TOKEN: token,
-      ...(insecure ? { TRILIUM_INSECURE_TLS: "true" } : {}),
+      TRILIUM_INSECURE_TLS: "true",
     },
   });
   child.unref();
@@ -100,8 +98,8 @@ function jarvisProblem(dir) {
 
 function logFile(root) {
   const base = process.platform === "win32"
-    ? path.join(process.env.LOCALAPPDATA || os.homedir(), "sharepoint-vault")
-    : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "sharepoint-vault");
+    ? path.join(process.env.LOCALAPPDATA || os.homedir(), "trilium-vault")
+    : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "trilium-vault");
   fs.mkdirSync(base, { recursive: true });
   return path.join(base, `al-index-${path.basename(root).replace(/[^\w.-]+/g, "_")}.log`);
 }

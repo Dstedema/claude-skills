@@ -21,7 +21,7 @@ verplaatst niets.
   zonder blok voor eigen werk.
 - **Voorbereiding**: per afspraak met inhoud (geen standaard-overleg of
   lunch): zoek in mail, Jira (Atlassian-connector) en de vault
-  (`/home/dennis/vault`) wat erbij hoort, en noem concreet wat Dennis vooraf
+  (Trilium, met de trilium-tools) wat erbij hoort, en noem concreet wat Dennis vooraf
   moet lezen of klaar moet hebben. Noem de bron met een link.
 - **Open uitnodigingen**: uitnodigingen waarop Dennis nog niet heeft
   gereageerd, met de organisator.

@@ -1,0 +1,38 @@
+{
+  "name": "trilium-vault",
+  "description": "The second brain / instruction vault in Trilium Notes: tools to search, read, create and update notes through Trilium's ETAPI, and the rules to consult the vault first and to update it after every commit. A write that cannot reach Trilium waits in a queue on the machine and is written later.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Dennis Stedema",
+    "email": "dennis.stedema@bebovloeren.nl"
+  },
+  "keywords": [
+    "vault",
+    "second-brain",
+    "trilium",
+    "notes"
+  ],
+  "userConfig": {
+    "trilium_url": {
+      "type": "string",
+      "title": "Trilium-adres",
+      "description": "Leeg: http://trilium.it.svc.cluster.local (binnen het cluster); daarbuiten het https-adres van je Trilium. Het certificaat wordt niet gecontroleerd."
+    },
+    "trilium_token": {
+      "type": "string",
+      "title": "Trilium ETAPI-token",
+      "description": "Maak het in Trilium onder Opties → ETAPI.",
+      "sensitive": true
+    },
+    "notes_dir": {
+      "type": "string",
+      "title": "Notitie voor nieuwe notities",
+      "description": "Nieuwe notities komen onder de notitie met deze titel in de root. Leeg: jarvis."
+    },
+    "jarvis_dir": {
+      "type": "string",
+      "title": "Jarvis-map (AL-indexer)",
+      "description": "Map van een Jarvis-checkout met de AL-indexer (src/tools/code/al) en node_modules. Na een git push in een AL-repo draait de plugin daar `npm run al:index` op de achtergrond, zodat AL Codebases in Trilium bijblijft. Leeg: uit."
+    }
+  }
+}

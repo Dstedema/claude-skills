@@ -26,7 +26,7 @@ verplaatst of markeert niets, ook niet als een tool dat zou toelaten.
 3. Bij **Actie**:
    - Hoort het eigenlijk in Jira (een verzoek of storing van een collega)? Zeg
      dat, en noem het ticket als het al bestaat (zoek met de Atlassian-connector).
-   - Is het antwoord duidelijk uit de mail, de vault (`/home/dennis/vault`) of
+   - Is het antwoord duidelijk uit de mail, de vault (Trilium, met de trilium-tools) of
      Jira, zet dan een **conceptantwoord** klaar met `outlook_create_reply_draft`
      (HTML, `bodyType: "html"`). Nederlands of de taal van de afzender, kort en
      zakelijk-vriendelijk, zoals Dennis schrijft. Geen handtekening toevoegen als

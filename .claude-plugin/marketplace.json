@@ -6,13 +6,18 @@
   },
   "metadata": {
     "description": "Dennis' personal JARVIS plugins for Claude Code — second brain, BC workflow helpers.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "plugins": [
     {
+      "name": "trilium-vault",
+      "source": "./trilium-vault",
+      "description": "The second brain vault in Trilium Notes: tools to search, read, create and update notes, and the rules to consult the vault first and update it after every commit."
+    },
+    {
       "name": "sharepoint-vault",
       "source": "./sharepoint-vault",
-      "description": "Read/write the SharePoint-hosted second brain vault; works on Windows (OneDrive sync) and Linux (M365 connector)."
+      "description": "Read/write a second brain vault that lives in SharePoint; works on Windows and WSL (OneDrive sync) and Linux/macOS (M365 connector). SharePoint and OneDrive only."
     },
     {
       "name": "bebo-docs",
