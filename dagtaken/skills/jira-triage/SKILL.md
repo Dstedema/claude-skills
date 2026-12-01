@@ -55,17 +55,16 @@ weinig waard.
    search_people" of "afdeling niet beschikbaar"): Dennis wil alleen het
    resultaat zien. Bij een rechtenverzoek zonder bekende functie is het advies
    **navragen**.
-3. **Zoek context in de vault** voordat je oordeelt. Lokaal staat hij in
-   `/home/dennis/vault` (op een machine zonder lokale kopie: gebruik de
-   `sharepoint-vault`-skill). Relevante plekken:
-   - `bebo/architecture/` — hoe BC, vPlan, Mollie, statusbeheer, nShift en de
-     datacorrecties werken (bijv. `vplan-integratie.md`,
-     `ict-eigen-statusbeheer.md`, `datacorrecties-zelf-maken.md`,
-     `mollie-*.md`);
-   - `bebo/architecture/permission-sets-architectuur.md` — het lagenmodel
-     voor BC-rechten (fundament → bouwstenen → rol-sets);
-   - `bebo/Mistakes/` en `bebo/Decisions/` — eerdere fouten en besluiten.
-   Zoek met de Grep-tool op de woorden uit het ticket, niet alleen op de app-naam.
+3. **Zoek context in de vault** voordat je oordeelt. De vault staat in
+   Trilium: zoek met `search_notes` en lees met `read_note` (de trilium-tools
+   van de plugin `trilium-vault`). Relevante notities:
+   - de architectuurnotities — hoe BC, vPlan, Mollie, statusbeheer, nShift en
+     de datacorrecties werken (bijv. `vplan-integratie`,
+     `ict-eigen-statusbeheer`, `datacorrecties-zelf-maken`, `mollie-…`);
+   - `permission-sets-architectuur` — het lagenmodel voor BC-rechten
+     (fundament → bouwstenen → rol-sets);
+   - de notities onder `Mistakes` en `Decisions` — eerdere fouten en besluiten.
+   Zoek op de woorden uit het ticket, niet alleen op de app-naam.
 4. **Kijk zo nodig in BC** met de BC-connector (`bc_actions_search` /
    `bc_actions_describe`) om te zien of een actie of pagina bestaat die de
    melder zelf kan gebruiken. Alleen lezen.

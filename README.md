@@ -5,32 +5,44 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
 
 ## Plugins
 
-- **sharepoint-vault** — read/write the SharePoint-hosted second brain vault.
-  Windows and WSL use the local OneDrive-synced folder (WSL via
-  `/mnt/c/Users/*/OneDrive - BeBo Vloeren/...`); pure Linux/macOS use the
-  Microsoft 365 connector. Ships hooks that enforce two rules: **vault-first** (consult the
-  vault at session start, before working) and **update-the-vault after every
-  git commit**. Hooks run `node` and inject a reminder into context; they need
-  the plugin installed on a real Claude Code CLI (they don't fire in the Agent
-  SDK environment, which has no plugin support).
-  Its setting **vault** switches between `sharepoint` (the default) and
-  `trilium`: then the vault is Trilium Notes, reached through the plugin's own
-  dependency-free MCP server (`mcp/trilium.mjs`, Trilium's ETAPI: search, read,
-  create, update; nothing deletes), and the hooks and the skill point there.
-  When Trilium doesn't answer (checked at session start and after a commit, 3 s;
-  the tools say so too), that session falls back to SharePoint and says so.
+- **trilium-vault** — the second brain vault in Trilium Notes, and the only
+  vault Dennis uses. Its own dependency-free MCP server (`mcp/trilium.mjs`,
+  Trilium's ETAPI) gives four tools: `search_notes`, `read_note`, `create_note`
+  and `update_note`; nothing deletes, and Trilium keeps a revision of a note
+  before it changes. Ships hooks that enforce two rules: **vault-first**
+  (consult the vault at session start, before working) and **update-the-vault
+  after every git commit**. Hooks run `node` and inject a reminder into
+  context; they need the plugin installed on a real Claude Code CLI.
+  When Trilium doesn't answer (checked at session start, 8 s; the tools wait up
+  to 45 s), the rule and the tools say so. There is no other vault to fall back
+  on. Trilium's certificate is never checked (`lib/trilium.cjs`): a self-signed
+  one is fine.
   Set it once per machine in `/config` (or `/plugin configure
-  sharepoint-vault@jarvis`): vault, `trilium_url`, `trilium_token` (kept in
-  Claude Code's secure storage), `notes_dir`, `trilium_insecure_tls` (true skips
-  the TLS certificate check, only for Trilium, e.g. while the ingress serves a
-  temporary certificate) and `jarvis_dir`. Restart Claude Code after a change.
+  trilium-vault@jarvis`): `trilium_url`, `trilium_token` (kept in Claude Code's
+  secure storage), `notes_dir` (the note at the root that new notes go under,
+  default `jarvis`) and `jarvis_dir`. Restart Claude Code after a change.
   With `jarvis_dir` set to a Jarvis checkout that has the AL indexer
   (`src/tools/code/al`) and its `node_modules`, a `git push` in a Business
   Central AL repo (an `app.json` in the root) runs `npm run al:index` there in
   the background, so the "AL Codebases" tree in Trilium follows the shared code.
-  Log: `~/.cache/sharepoint-vault/al-index-<repo>.log` (Windows:
-  `%LOCALAPPDATA%\sharepoint-vault`).
-  In JARVIS, Instellingen → Vault sets these options at every start.
+  Log: `~/.cache/trilium-vault/al-index-<repo>.log` (Windows:
+  `%LOCALAPPDATA%\trilium-vault`).
+  In JARVIS, Instellingen → Vault sets the address, the token and the notes
+  note at every start.
+- **sharepoint-vault** — read/write a second brain vault that lives in
+  SharePoint: SharePoint and OneDrive only. Windows and WSL use the local
+  OneDrive-synced folder (WSL via `/mnt/c/Users/*/OneDrive - BeBo Vloeren/...`);
+  pure Linux/macOS use the Microsoft 365 connector. Ships the same two rules as
+  hooks (vault-first, update after every commit), for the SharePoint vault. It
+  has no settings and, since 0.6.0, no Trilium tools: those moved to
+  trilium-vault.
+  **Both installed:** a session gets one set of vault rules, Trilium's.
+  trilium-vault's start hook leaves a mark for the session
+  (`~/.local/state/trilium-vault/sessions/<session id>`), and sharepoint-vault's
+  hooks say nothing in a session that has one. At session start they wait for
+  the mark for at most 2 s, and only on a machine where trilium-vault was used
+  in the last week. The sharepoint-vault skill stays listed, for when
+  SharePoint or OneDrive is asked for by name.
 - **bebo-docs** — turn a Markdown file into a Bebo-huisstijl `.html` + `.pdf`
   (red `#E30613` title page, numbered chapters, styled tables) with
   `node scripts/build-bebo-pdf.mjs <doc.md>`. Node only, no dependencies; the
@@ -51,8 +63,17 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
 ```
 # in Claude Code
 /plugin marketplace add <git-url-of-this-repo>
-/plugin install sharepoint-vault@jarvis
+/plugin install trilium-vault@jarvis        # the vault in Trilium
+/plugin configure trilium-vault@jarvis      # address, token, notes note
+/plugin install sharepoint-vault@jarvis     # only for a vault in SharePoint
 ```
+
+**Coming from sharepoint-vault 0.5 with the vault set to trilium:** install
+trilium-vault and enter its settings again (a new plugin starts without any),
+then remove sharepoint-vault unless you still want its SharePoint rules.
+Permission rules that name the old tools
+(`mcp__plugin_sharepoint-vault_trilium__…`) must be renamed to
+`mcp__plugin_trilium-vault_trilium__…`.
 
 For local development you can point at the folder directly:
 
@@ -65,7 +86,7 @@ For local development you can point at the folder directly:
 
 ```
 git -C <repo> pull
-/plugin update sharepoint-vault@jarvis
+/plugin update trilium-vault@jarvis
 ```
 
 ## Layout
@@ -73,12 +94,17 @@ git -C <repo> pull
 ```
 jarvis-plugins/
   .claude-plugin/marketplace.json     # marketplace manifest (lists plugins)
-  sharepoint-vault/                   # a plugin
+  trilium-vault/                      # a plugin
     .claude-plugin/plugin.json        # plugin manifest, with its settings (userConfig)
     .mcp.json                         # the trilium server, fed by those settings
-    hooks/                            # vault-first + after-commit rules
+    hooks/                            # vault-first, after-commit, AL index after a push
+    lib/                              # what the hooks and the server share (.cjs)
     mcp/trilium.mjs                   # Trilium ETAPI as MCP tools
-    skills/sharepoint-vault/SKILL.md  # the skill
+    skills/trilium-vault/SKILL.md     # the skill
+  sharepoint-vault/
+    .claude-plugin/plugin.json        # no settings
+    hooks/                            # vault-first + after-commit rules, for SharePoint
+    skills/sharepoint-vault/SKILL.md
   bebo-docs/
     .claude-plugin/plugin.json
     skills/bebo-docs/SKILL.md

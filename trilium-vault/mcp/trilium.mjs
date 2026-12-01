@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 /**
  * trilium — a tiny MCP server (stdio, no dependencies) for Dennis' second brain
- * in Trilium Notes, through Trilium's ETAPI. Part of the sharepoint-vault
- * plugin: it offers its tools only when the plugin's setting "vault" is
- * trilium. A plugin's server can't be switched off by a setting, so with
- * sharepoint (the default) it runs with no tools at all.
+ * in Trilium Notes, through Trilium's ETAPI. Part of the trilium-vault plugin.
  *
  * Settings come from the plugin's options (/config, or `claude plugin
  * configure`), passed in by .mcp.json as *_OPTION; where the address, token
  * or notes dir is unset, the environment counts (TRILIUM_URL,
  * TRILIUM_ETAPI_TOKEN, JARVIS_NOTES_DIR). Auth: an ETAPI token (Trilium →
- * Opties → ETAPI), sent as the Authorization header. When Trilium can't be
- * reached, a tool says so and points at the SharePoint vault instead.
+ * Opties → ETAPI), sent as the Authorization header (../lib/trilium.cjs, which
+ * the hooks use too). When Trilium doesn't answer, a tool says so; there is no
+ * other vault to go to.
  *
  * Search, read, create and update; nothing here deletes. New notes go under
  * the note named by notes_dir (default "jarvis") at the root, made once
@@ -24,39 +22,12 @@
  */
 
 import readline from "node:readline";
+import trilium from "../lib/trilium.cjs";
 
-/** The ETAPI root from whatever address was filled in: with or without /etapi,
- *  or pasted from the browser (https://host/#root/abc). */
-function etapiBase(raw) {
-  const trim = (p) => p.replace(/\/+$/, "").replace(/\/etapi$/, "");
-  try {
-    const u = new URL(raw);
-    return u.origin + trim(u.pathname) + "/etapi";
-  } catch {
-    return trim(raw) + "/etapi";
-  }
-}
-
-/** A plugin option as .mcp.json passed it; an unset one may arrive empty or
- *  as the unexpanded "${user_config.…}". Then the environment counts. */
-function setting(option, env) {
-  const v = (process.env[option] ?? "").trim();
-  if (v && !v.startsWith("${")) return v;
-  return (process.env[env] ?? "").trim();
-}
-
-/** Only with the vault in Trilium does this server offer tools. The choice is
- *  the plugin option alone (its manifest default is sharepoint), as for the hooks. */
-const ON = (process.env.VAULT_OPTION ?? "").trim().toLowerCase() === "trilium";
-// Plugin option trilium_insecure_tls (or TRILIUM_INSECURE_TLS, as JARVIS names it): skip the TLS
-// certificate check, e.g. while the ingress still serves a temporary certificate. Only this server
-// process; Claude Code and the other MCP servers keep checking.
-if (/^(1|true|yes)$/i.test(setting("TRILIUM_INSECURE_TLS_OPTION", "TRILIUM_INSECURE_TLS"))) {
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-}
-const BASE = etapiBase(setting("TRILIUM_URL_OPTION", "TRILIUM_URL") || "http://trilium.it.svc.cluster.local");
-const TOKEN = setting("TRILIUM_TOKEN_OPTION", "TRILIUM_ETAPI_TOKEN");
-const NOTES_DIR = setting("NOTES_DIR_OPTION", "JARVIS_NOTES_DIR").replace(/["\\]/g, "").trim() || "jarvis";
+const SETTINGS = trilium.settings();
+const TOKEN = SETTINGS.token;
+const NOTES_DIR = SETTINGS.notesDir;
+const { call: etapi, getJson } = trilium.etapi(SETTINGS);
 
 /** Trilium's note ids (EntityId): letters, digits and _. */
 const NOTE_ID = /^[A-Za-z0-9_]{1,32}$/;
@@ -121,46 +92,6 @@ const TOOLS = [
 ];
 
 class UserError extends Error {}
-
-async function etapi(method, path, { json, text } = {}) {
-  const headers = { Authorization: TOKEN, Accept: "application/json" };
-  let body;
-  if (json !== undefined) {
-    headers["Content-Type"] = "application/json";
-    body = JSON.stringify(json);
-  } else if (text !== undefined) {
-    headers["Content-Type"] = "text/plain; charset=utf-8";
-    body = text;
-  }
-  let res;
-  try {
-    res = await fetch(BASE + path, { method, headers, body, signal: AbortSignal.timeout(20_000) });
-  } catch (err) {
-    // Trilium itself is away: the vault falls back to SharePoint, as at session start.
-    const cause = err?.cause ?? {};
-    const why = err?.name === "TimeoutError" ? "geen antwoord binnen 20 s" : cause.code || cause.errors?.[0]?.code || cause.message || err?.message;
-    throw new Error(
-      `Trilium is niet bereikbaar op ${BASE} (${why}). Val terug op de SharePoint-vault (de sharepoint-vault skill) ` +
-        "en zeg erbij dat wat je las of schreef in SharePoint staat, niet in Trilium.",
-    );
-  }
-  const raw = await res.text();
-  if (!res.ok) {
-    let message = raw.slice(0, 300);
-    try {
-      message = JSON.parse(raw).message || message;
-    } catch {
-      // not JSON: keep the text
-    }
-    throw Object.assign(new Error(`Trilium ${res.status}: ${message}`), { status: res.status });
-  }
-  return raw;
-}
-
-const getJson = async (path) => {
-  const raw = await etapi("GET", path);
-  return raw ? JSON.parse(raw) : null;
-};
 
 function id(raw, what = "noteId") {
   const v = String(raw ?? "").trim();
@@ -300,17 +231,17 @@ readline.createInterface({ input: process.stdin }).on("line", async (input) => {
         reply(rid, {});
         return;
       case "tools/list":
-        reply(rid, { tools: ON ? TOOLS : [] });
+        reply(rid, { tools: TOOLS });
         return;
       case "tools/call": {
-        const handler = ON ? HANDLERS[params?.name] : undefined;
+        const handler = HANDLERS[params?.name];
         if (!handler) {
           fail(rid, -32602, `Unknown tool: ${params?.name}`);
           return;
         }
         if (!TOKEN) {
           const text =
-            "Trilium is niet ingesteld: zet het ETAPI-token in de plugin sharepoint-vault (/config, Trilium ETAPI-token) " +
+            "Trilium is niet ingesteld: zet het ETAPI-token in de plugin trilium-vault (/config, Trilium ETAPI-token) " +
             "of in JARVIS → Instellingen → Vault. Maak het in Trilium onder Opties → ETAPI.";
           reply(rid, { content: [{ type: "text", text }], isError: true });
           return;
@@ -319,7 +250,9 @@ readline.createInterface({ input: process.stdin }).on("line", async (input) => {
           const text = await handler(params?.arguments ?? {});
           reply(rid, { content: [{ type: "text", text }] });
         } catch (err) {
-          reply(rid, { content: [{ type: "text", text: `trilium: ${err.message}` }], isError: true });
+          // No answer: there is no other vault to go to, so say just that.
+          const text = err instanceof trilium.NoAnswer ? `Trilium antwoordt niet: ${err.message}.` : err.message;
+          reply(rid, { content: [{ type: "text", text: `trilium: ${text}` }], isError: true });
         }
         return;
       }
