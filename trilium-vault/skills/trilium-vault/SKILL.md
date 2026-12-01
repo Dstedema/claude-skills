@@ -17,8 +17,8 @@ Trilium, so what one session writes the next one finds.
 
 ## Tools
 
-This plugin's own MCP server gives four tools (deferred: load them with
-ToolSearch, query `trilium`):
+This plugin's own MCP server gives these tools (deferred: load them with
+ToolSearch, query `trilium`), and three for open points (below):
 
 - `search_notes` — Trilium search: keywords for full text, `"exact phrase"` in
   double quotes, `#label` for a label. Returns note ids and titles.
@@ -65,7 +65,35 @@ didn't. If it didn't, run `npm run al:index -- <repo>` in Jarvis.
 2. **After every commit, update the vault.** Add a session-log note under the
    project's `logs` (commit hash, summary, decisions taken, open items) and
    update the architecture, Decisions and Mistakes notes it touches. Read a
-   note before you update it.
+   note before you update it. What you leave for later goes on the open points
+   too (`add_open_point`); an open point you solved, you close.
+
+## Open points
+
+One list, over all projects and sessions, of what is left for later. Each
+point is a note under **Open punten van dennis** at the root, with labels; the
+tools do the layout, so never make or change a point with `create_note` or
+`update_note`.
+
+- `open_points { project? }` — what is open. Without `project`: the project
+  this session works in; `"*"`: every project. Look here before you start.
+- `add_open_point { title, detail?, project?, ticket? }` — one line (at most
+  140 characters) that someone can pick up later; `detail` in plain text: what
+  has to happen and why it was left. `project` defaults to this session's
+  (the repository's folder name). An open point with the same title in that
+  project is not added twice: the answer then gives the one that is there.
+- `close_open_point { noteId, status, how? }` — `klaar` when done, `vervallen`
+  when it no longer applies, with `how` in one line. The note stays.
+
+**What an open point is:** a deferred improvement, a check still to do, a
+question for Dennis that needn't be answered now. **Not:** what this session
+still does itself, and what is a Jira ticket already (name the ticket in
+`ticket` when the point is a loose part of it).
+
+When you solve an open point, close it. When Trilium doesn't answer, adding
+and closing wait in the queue like any write; `open_points` can't read then.
+Inside JARVIS a run that names no project writes to `Algemeen`, and only the
+chat gets the rules about open points.
 
 ## When Trilium doesn't answer
 

@@ -2,8 +2,11 @@
 // nothing else. When Trilium doesn't answer, the rule says so: writing goes
 // into the queue, reading is not possible, and no other vault takes its place.
 // When Trilium answers, what waits in the queue is written out first.
+// Then the rule about open points (open-points.cjs), except in JARVIS' own
+// runs other than the chat.
 const trilium = require("../lib/trilium.cjs");
 const queueLib = require("../lib/queue.cjs");
+const points = require("../lib/open-points.cjs");
 const { hookInput, markSession } = require("../lib/state.cjs");
 
 /** A session shouldn't wait long to start: what is left follows at the next call. */
@@ -88,9 +91,13 @@ async function main() {
       lines.push(`trilium-vault: ${before} write${before === 1 ? "" : "s"} that Trilium refused earlier ${before === 1 ? "is" : "are"} set aside in ${q.asideDir}.`);
     }
   }
-  lines.push(RULE);
+  lines.push(...rules());
   say(lines);
 }
 
+function rules() {
+  return points.wantsRules() ? [RULE, points.START_RULE] : [RULE];
+}
+
 // Whatever goes wrong here, the session still gets the rule.
-main().catch(() => say([RULE]));
+main().catch(() => say(rules()));

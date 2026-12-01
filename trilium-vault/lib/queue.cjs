@@ -15,8 +15,11 @@
 //                                        there and renamed into place, so nobody
 //                                        ever reads half a job.
 //
-// A job: { v: 1, op: "create" | "update", noteId, parentNoteId, title,
-// content, at, tried }. A new note's id is chosen here, before anything is
+// A job: { v: 1, op: "create" | "update" | "labels", noteId, parentNoteId,
+// title, content, labels, at, tried }. "labels" gives a note that exists
+// labels ([{ name, value }]); a new note can bring its own. An open point is a
+// create with into: "openPunten" and its project (open-points.cjs): its parent
+// is looked up when it is written. A new note's id is chosen here, before anything is
 // sent, and given to Trilium: the id a session gets for a waiting note is the
 // id the note will have. `tried` counts how often the job went out. It is
 // raised on disk before a request leaves, so after a crash a job that may
@@ -63,7 +66,7 @@ function newNoteId() {
 }
 
 function validJob(e) {
-  return !!e && typeof e === "object" && (e.op === "create" || e.op === "update") && typeof e.noteId === "string" && e.noteId.length > 0;
+  return !!e && typeof e === "object" && (e.op === "create" || e.op === "update" || e.op === "labels") && typeof e.noteId === "string" && e.noteId.length > 0;
 }
 
 function open(dir = stateDir()) {
@@ -141,18 +144,21 @@ function open(dir = stateDir()) {
     return null;
   }
 
-  /** A new note that still waits, by the id it was given. */
-  function waitingCreate(noteId) {
+  /** The first waiting job this says yes to, or null. */
+  function findWaiting(test) {
     for (const name of names()) {
       try {
         const entry = JSON.parse(fs.readFileSync(path.join(queueDir, name), "utf8"));
-        if (validJob(entry) && entry.op === "create" && entry.noteId === noteId) return { name, entry };
+        if (validJob(entry) && test(entry)) return { name, entry };
       } catch {
         // not a job: first() deals with it
       }
     }
     return null;
   }
+
+  /** A new note that still waits, by the id it was given. */
+  const waitingCreate = (noteId) => findWaiting((e) => e.op === "create" && e.noteId === noteId);
 
   /** True when a lock was left behind and is out of the way now. */
   function breakStale() {
@@ -245,6 +251,7 @@ function open(dir = stateDir()) {
     remove,
     setAside,
     first,
+    findWaiting,
     waitingCreate,
     lock,
   };
@@ -353,10 +360,16 @@ async function submit(q, vault, entry, { waitMs = LOCK_WAIT_MS, flushMs = FLUSH_
   try {
     let name;
     let merged = false;
-    const waiting = entry.op === "update" ? q.waitingCreate(entry.noteId) : null;
+    const waiting = entry.op === "update" || entry.op === "labels" ? q.waitingCreate(entry.noteId) : null;
     if (waiting) {
       if (entry.content !== undefined) waiting.entry.content = entry.content;
       if (entry.title !== undefined) waiting.entry.title = entry.title;
+      if (entry.labels) {
+        // Same name: the newer value. The new note gets them when it is written.
+        const by = new Map((waiting.entry.labels || []).map((l) => [l.name, l]));
+        for (const l of entry.labels) by.set(l.name, l);
+        waiting.entry.labels = [...by.values()];
+      }
       q.save(waiting.name, waiting.entry);
       name = waiting.name;
       merged = true;

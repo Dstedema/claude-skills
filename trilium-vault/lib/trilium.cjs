@@ -183,16 +183,22 @@ function etapi(s, { timeoutMs = TOOL_TIMEOUT_MS } = {}) {
 }
 
 /**
- * The vault in Trilium: the ETAPI plus the two kinds of write, each as one job
- * (see queue.cjs) that can be done again without doing it twice.
+ * The vault in Trilium: the ETAPI plus the three kinds of write, each as one
+ * job (see queue.cjs) that can be done again without doing it twice.
  *
  * write(job, { check }) throws NoAnswer when Trilium didn't answer (the job can
  * wait) and Refused when Trilium said no to it (waiting won't help). With
  * `check` the job may have reached Trilium before: it first looks at what is
  * there and only writes what is still missing.
+ *
+ * Labels are set, never removed: a label that is there gets the new value, one
+ * that isn't is added. That is the same however often it is done.
  */
 function vault(s, opts) {
   const { call, getJson, parse } = etapi(s, opts);
+  // Required here, not at the top: open-points.cjs needs nothing from this file.
+  const points = require("./open-points.cjs");
+  const api = { call, getJson, parse };
 
   /** The note, or null when Trilium has no note with this id. */
   async function find(noteId) {
@@ -254,12 +260,36 @@ function vault(s, opts) {
     }
   }
 
+  let mapNote = null;
+  /** The note open points go under (open-points.cjs): looked up once per process. */
+  function pointsMap() {
+    if (!mapNote) {
+      mapNote = points.findMap(api, Refused).catch((err) => {
+        mapNote = null;
+        throw err;
+      });
+    }
+    return mapNote;
+  }
+
+  /** Give the note these labels: a value that differs is changed, a missing label added. */
+  async function setLabels(note, labels) {
+    const have = note.attributes || [];
+    for (const { name, value } of labels || []) {
+      const v = value == null ? "" : String(value);
+      const there = have.find((a) => a.type === "label" && a.name === name);
+      if (!there) await call("POST", "/attributes", { json: { noteId: note.noteId, type: "label", name, value: v } });
+      else if ((there.value == null ? "" : String(there.value)) !== v) await call("PATCH", `/attributes/${there.attributeId}`, { json: { value: v } });
+    }
+  }
+
   /** The note is there: write only what differs from the job. */
   async function settle(note, job) {
     const todo = {};
     if (job.title !== undefined && note.title !== job.title) todo.title = job.title;
     if (job.content !== undefined && (await call("GET", `/notes/${job.noteId}/content`)) !== job.content) todo.content = job.content;
     if (todo.title !== undefined || todo.content !== undefined) await change(job.noteId, todo);
+    if (job.labels) await setLabels(note, job.labels);
   }
 
   async function create(job, { check }) {
@@ -273,7 +303,11 @@ function vault(s, opts) {
     const post = async (parent) => {
       try {
         const made = parse(await call("POST", "/create-note", { json: { parentNoteId: parent, title: job.title, type: "text", content: job.content, noteId: job.noteId } }));
-        return { noteId: (made && made.note && made.note.noteId) || job.noteId, parent };
+        const noteId = (made && made.note && made.note.noteId) || job.noteId;
+        // A new note has no labels yet. When this stops halfway, the job waits
+        // and its next try finds the note (check) and adds what is missing.
+        if (job.labels) await setLabels({ noteId, attributes: [] }, job.labels);
+        return { noteId, parent };
       } catch (err) {
         // 409: a note with this id exists, so an earlier try got through after all.
         const there = err instanceof Refused && err.status === 409 ? await find(job.noteId) : null;
@@ -282,6 +316,14 @@ function vault(s, opts) {
         return { noteId: job.noteId };
       }
     };
+
+    if (job.into === "openPunten") {
+      // An open point with this title in this project is there already
+      // (added meanwhile, maybe by another session): that one counts.
+      const same = await points.samePoint(api, job.project, job.title);
+      if (same) return { noteId: same.noteId, existed: true, title: same.title };
+      return post(await pointsMap());
+    }
 
     if (job.parentNoteId) {
       try {
@@ -315,7 +357,19 @@ function vault(s, opts) {
     return settle(note, job);
   }
 
-  const write = (job, { check = false } = {}) => (job.op === "create" ? create(job, { check }) : update(job, { check }));
+  /** Labels on a note that exists; with `mustHave`, only on a note that has that label. */
+  async function label(job) {
+    const note = await find(job.noteId);
+    if (!note) throw new Refused(`de notitie ${job.noteId} bestaat niet in Trilium`, 404);
+    if (job.mustHave && !(job.mustHave in points.labelsOf(note))) {
+      throw new Refused(`de notitie ${job.noteId} ("${note.title}") is geen open punt`, 400);
+    }
+    await setLabels(note, job.labels);
+    return { noteId: job.noteId, title: note.title };
+  }
+
+  const write = (job, { check = false } = {}) =>
+    job.op === "create" ? create(job, { check }) : job.op === "labels" ? label(job) : update(job, { check });
 
   /**
    * Is it Trilium that answers here, and does it take this token? Asked before
@@ -331,7 +385,7 @@ function vault(s, opts) {
     }
   }
 
-  return { call, getJson, write, isTrilium };
+  return { call, getJson, parse, write, isTrilium, pointsMap };
 }
 
 module.exports = { DEFAULT_URL, TOOL_TIMEOUT_MS, etapiBase, settings, request, problem, etapi, vault, NoAnswer, Refused };

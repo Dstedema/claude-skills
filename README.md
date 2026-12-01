@@ -7,8 +7,8 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
 
 - **trilium-vault** — the second brain vault in Trilium Notes, and the only
   vault Dennis uses. Its own dependency-free MCP server (`mcp/trilium.mjs`,
-  Trilium's ETAPI) gives four tools: `search_notes`, `read_note`, `create_note`
-  and `update_note`; nothing deletes, and Trilium keeps a revision of a note
+  Trilium's ETAPI) gives `search_notes`, `read_note`, `create_note` and
+  `update_note`, plus three for open points (below); nothing deletes, and Trilium keeps a revision of a note
   before it changes. Ships hooks that enforce two rules: **vault-first**
   (consult the vault at session start, before working) and **update-the-vault
   after every git commit**. Hooks run `node` and inject a reminder into
@@ -45,6 +45,26 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
   `%LOCALAPPDATA%\trilium-vault`).
   In JARVIS, Instellingen → Vault sets the address, the token and the notes
   note at every start.
+  **Open points.** Three more tools keep one list of what sessions leave for
+  later (`lib/open-points.cjs`): `open_points { project? }` (default: the
+  session's project, `"*"` for all), `add_open_point { title, detail?,
+  project?, ticket?, uitLog? }` and `close_open_point { noteId, status: klaar |
+  vervallen, how? }`. Every point is a text note under **Open punten van
+  dennis** at the root (found by its label `openPuntenMap`; without it, by that
+  title among the root's children, and then labelled; a second one is never
+  made), with the labels `openPunt`, `project`, `status`, `ticket`, `map`,
+  `sessie`, `afgesloten`, `hoe`, `uitLog` (and `naarDev`, `venster`, which
+  JARVIS sets). The project defaults to the repository's folder name (in a git
+  worktree: the repository it belongs to); `map` is the session's folder and
+  `sessie` its id (`CLAUDE_CODE_SESSION_ID`), for JARVIS' Naar dev. An open
+  point with the same title in the project (capitals and spaces don't count)
+  is not added twice, also not from the queue. Adding and closing go through
+  the queue (a job can carry labels; a `labels` job sets them on a note that
+  exists, and joins a new note that still waits); `open_points` is a read and
+  says so when Trilium doesn't answer. The start hook asks to look at
+  `open_points` first, the commit hook to add and close points. A run of
+  JARVIS (`JARVIS_RUN` set to its tool profile) gets neither rule unless it is
+  the chat, and writes to project `Algemeen` unless it names one.
 - **sharepoint-vault** — read/write a second brain vault that lives in
   SharePoint: SharePoint and OneDrive only. Windows and WSL use the local
   OneDrive-synced folder (WSL via `/mnt/c/Users/*/OneDrive - BeBo Vloeren/...`);
