@@ -47,6 +47,15 @@ async function writeOut(s, q) {
   return lines;
 }
 
+function say(lines) {
+  process.stdout.write(JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "SessionStart",
+      additionalContext: lines.join(" ")
+    }
+  }));
+}
+
 async function main() {
   const input = await hookInput();
   // First of all: sharepoint-vault's hooks look for this mark and then say nothing.
@@ -80,12 +89,8 @@ async function main() {
     }
   }
   lines.push(RULE);
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "SessionStart",
-      additionalContext: lines.join(" ")
-    }
-  }));
+  say(lines);
 }
 
-main();
+// Whatever goes wrong here, the session still gets the rule.
+main().catch(() => say([RULE]));
