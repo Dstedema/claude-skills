@@ -10,7 +10,9 @@
  * Opties → ETAPI), sent as the Authorization header (../lib/trilium.cjs, which
  * the hooks use too).
  *
- * Search, read, create and update; nothing here deletes. New notes go under
+ * Search, read, create and update, and the open points (open_points,
+ * add_open_point, close_open_point: ../lib/open-points.cjs); nothing here
+ * deletes. Closing a point sets its labels, it stays in Trilium. New notes go under
  * the note named by notes_dir (default "jarvis") at the root, made once
  * when it's missing. Before a note changes, Trilium saves a revision of it;
  * when that fails, nothing is changed. Which agents may create and update is
@@ -26,6 +28,7 @@
  */
 
 import readline from "node:readline";
+import points from "../lib/open-points.cjs";
 import queueLib from "../lib/queue.cjs";
 import trilium from "../lib/trilium.cjs";
 
@@ -35,6 +38,8 @@ const NOTES_DIR = SETTINGS.notesDir;
 const vault = trilium.vault(SETTINGS);
 const { call: etapi, getJson } = vault;
 const queue = queueLib.open();
+/** The project, folder and session of the session this server belongs to. */
+const PLACE = points.sessionPlace();
 
 /** Trilium's note ids (EntityId): letters, digits and _. */
 const NOTE_ID = /^[A-Za-z0-9_]{1,32}$/;
@@ -95,6 +100,53 @@ const TOOLS = [
         title: { type: "string", description: "A new title" },
       },
       required: ["noteId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "open_points",
+    description:
+      "The open points in the vault: what Claude sessions left for later, one line each, per project. Without project: " +
+      'the project this session works in; "*" for every project. Look here before you start on a project.',
+    inputSchema: {
+      type: "object",
+      properties: { project: { type: "string", description: 'A project, e.g. Jarvis or BC-Extentie; "*" for all' } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "add_open_point",
+    description:
+      "Put something that is left for later on the list of open points: a deferred improvement, a check still to " +
+      "do, a question for Dennis that needn't be answered now. Not what this session still does itself, and not what " +
+      "is a Jira ticket already. One line, at most 140 characters. An open point with the same title in the project " +
+      "is not added twice. When Trilium doesn't answer it waits in a queue and is written later.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "The point in one line (at most 140 characters)" },
+        detail: { type: "string", description: "What has to happen and why it was left, in plain text (optional)" },
+        project: { type: "string", description: "Default: the project this session works in" },
+        ticket: { type: "string", description: "A Jira ticket it belongs to, e.g. ITSD-5246 (optional)" },
+        uitLog: { type: "string", description: "The noteId of the log note the point comes from (log round only)" },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "close_open_point",
+    description:
+      'Close an open point: status "klaar" when it was done, "vervallen" when it no longer applies, with how in one ' +
+      "line. The note stays in Trilium. When Trilium doesn't answer it waits in a queue and is written later.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        noteId,
+        status: { type: "string", enum: ["klaar", "vervallen"] },
+        how: { type: "string", description: "One line: how it was solved, or why it lapsed" },
+      },
+      required: ["noteId", "status"],
       additionalProperties: false,
     },
   },
@@ -236,7 +288,114 @@ function refusal(r, what) {
   return new Error(withNews(`${r.error.message}.${aside}`, others));
 }
 
-const HANDLERS = { search_notes: searchNotes, read_note: readNote, create_note: createNote, update_note: updateNote };
+// ── open points (../lib/open-points.cjs) ──────────────────────────────────
+
+/** "2026-11-25 10:00:00.000Z" → "25-11". */
+const dayMonth = (s) => {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(s || ""));
+  return m ? `${m[2]}-${m[1]}` : "";
+};
+
+function pointLine(n) {
+  const l = points.labelsOf(n);
+  const extra = [l.ticket, dayMonth(n.utcDateCreated || n.dateCreated) && `sinds ${dayMonth(n.utcDateCreated || n.dateCreated)}`].filter(Boolean).join(", ");
+  return `- ${n.noteId} — ${n.title}${extra ? ` (${extra})` : ""}`;
+}
+
+async function openPointsTool({ project }) {
+  const all = String(project ?? "").trim() === "*";
+  const which = all ? "" : points.cleanProject(project) || PLACE.project;
+  const flushed = await beforeRead();
+  const found = await points.openPoints(vault, which);
+  if (!found.length) return withNews(all ? "Geen open punten." : `Geen open punten in ${which}.`, flushed);
+  if (!all) return withNews(`${found.length} open ${found.length === 1 ? "punt" : "punten"} in ${which}:\n${found.map(pointLine).join("\n")}`, flushed);
+  const by = new Map();
+  for (const n of found) {
+    const p = points.labelsOf(n).project || "(geen project)";
+    if (!by.has(p)) by.set(p, []);
+    by.get(p).push(n);
+  }
+  const parts = [...by].sort((a, b) => a[0].localeCompare(b[0])).map(([p, ns]) => `${p} (${ns.length}):\n${ns.map(pointLine).join("\n")}`);
+  return withNews(`${found.length} open ${found.length === 1 ? "punt" : "punten"}:\n\n${parts.join("\n\n")}`, flushed);
+}
+
+async function addOpenPoint({ title, detail, project, ticket, uitLog }) {
+  const t = points.cleanTitle(title);
+  if (!t) throw new UserError("title is empty");
+  const p = points.cleanProject(project) || PLACE.project;
+  const key = ticket === undefined || ticket === "" ? "" : points.ticketKey(ticket);
+  if (ticket && !key) throw new UserError(`Not a Jira ticket: ${ticket}`);
+  const from = uitLog === undefined || uitLog === "" ? "" : id(uitLog, "uitLog");
+
+  // The same one may wait already, from a moment Trilium didn't answer.
+  const same = points.sameKey(t);
+  const queued = queue.findWaiting((e) => e.op === "create" && e.into === "openPunten" && e.project.toLowerCase() === p.toLowerCase() && points.sameKey(e.title) === same);
+  if (queued) return `Dit punt staat al in de wachtrij (id ${queued.entry.noteId}) en wordt geschreven zodra Trilium weer antwoordt. Er is niets toegevoegd.`;
+
+  const labels = [
+    { name: "openPunt", value: "" },
+    { name: "project", value: p },
+    { name: "status", value: "open" },
+  ];
+  if (key) labels.push({ name: "ticket", value: key });
+  if (PLACE.folder) labels.push({ name: "map", value: PLACE.folder });
+  if (PLACE.session) labels.push({ name: "sessie", value: PLACE.session });
+  if (from) labels.push({ name: "uitLog", value: from });
+  const job = {
+    v: 1,
+    op: "create",
+    noteId: queueLib.newNoteId(),
+    parentNoteId: null,
+    into: "openPunten",
+    project: p,
+    title: t,
+    content: points.textToHtml(detail),
+    labels,
+    at: new Date().toISOString(),
+    tried: 0,
+  };
+  const r = await queueLib.submit(queue, vault, job);
+  if (r.state === "refused") throw refusal(r, `het open punt "${t}"`);
+  if (r.state === "written") {
+    const text = r.result.existed
+      ? `Dit punt stond er al in ${p}: ${r.result.noteId} — ${r.result.title}. Er is niets toegevoegd.`
+      : `Open punt toegevoegd in ${p}: ${r.result.noteId || job.noteId} — ${t}`;
+    return withNews(text, r.flushed);
+  }
+  return withNews(`${waitingText(r)} Het punt heeft al id ${job.noteId}: daarmee kun je het nu al afsluiten.`, r.flushed);
+}
+
+async function closeOpenPoint({ noteId: raw, status, how }) {
+  const nid = id(raw);
+  if (status !== "klaar" && status !== "vervallen") throw new UserError('status must be "klaar" or "vervallen"');
+  const line = String(how ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const labels = [
+    { name: "status", value: status },
+    { name: "afgesloten", value: points.today() },
+  ];
+  if (line) labels.push({ name: "hoe", value: line });
+  const job = { v: 1, op: "labels", noteId: nid, mustHave: "openPunt", labels, at: new Date().toISOString(), tried: 0 };
+  const r = await queueLib.submit(queue, vault, job);
+  if (r.state === "refused") throw refusal(r, `het afsluiten van ${nid}`);
+  if (r.state === "written") {
+    const text = r.merged
+      ? `Open punt ${nid} stond nog in de wachtrij; het is nu afgesloten (${status}) naar Trilium geschreven.`
+      : `Open punt ${nid}${r.result.title ? ` — ${r.result.title}` : ""} is afgesloten: ${status} (${points.today()}).`;
+    return withNews(text, r.flushed);
+  }
+  const joined = r.merged ? " Het punt wacht zelf ook nog; het wordt meteen afgesloten geschreven." : "";
+  return withNews(`${waitingText(r)}${joined}`, r.flushed);
+}
+
+const HANDLERS = {
+  search_notes: searchNotes,
+  read_note: readNote,
+  create_note: createNote,
+  update_note: updateNote,
+  open_points: openPointsTool,
+  add_open_point: addOpenPoint,
+  close_open_point: closeOpenPoint,
+};
 
 // ── JSON-RPC over stdio ──────────────────────────────────────────────────
 
