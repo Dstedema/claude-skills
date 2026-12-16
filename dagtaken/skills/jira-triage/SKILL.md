@@ -122,6 +122,48 @@ Dennis het in één keer kan uitvoeren of afwijzen.
   mailadres). Vind je het niet, tag dan niet en spreek de persoon gewoon bij
   naam aan. Stel je niemand een vraag, dan tag je niemand. Tag Dennis nooit.
 
+### Bij oplevering: een werkinstructie
+
+Meldt de reactie dat het werk klaar is (meestal met "status_daarna" Opgelost),
+schrijf dan niet alleen "het staat nu in Business Central". Verandert er door
+de wijziging iets aan hoe iemand werkt (een nieuw veld, een extra stap, een
+andere pagina), dan is de reactie een korte werkinstructie:
+
+1. Aanhef met de naam van wie ermee gaat werken.
+2. Eén zin: wat er nu kan of anders gaat.
+3. Genummerde stappen, in de volgorde waarin je ze doet: welke pagina je
+   opent, welk menu of welke actie (zoals het in de app heet, bijv.
+   "Regel > Artikeltracering-regels"), wat je invult en welk veld dat is.
+4. Wat er daarna met het gegeven gebeurt: waar het terugkomt (archief,
+   geboekte factuur, pick), zodat de lezer weet dat het werkt.
+5. Wat nog niet geregeld is en wie het oppakt, in één zin, bijv. "Over het
+   inboeken van deze orders: dat pak ik met Marjolijn op en ik kom daar apart
+   op terug."
+
+Ken je de stappen niet zeker, zoek ze dan op in de vault, in BC (alleen lezen)
+of in het ticket. Vind je ze niet, zet dan op die plek "[aanvullen: …]" in het
+concept, zodat Dennis het invult. Verzin geen menunamen.
+
+Verandert er niets aan de werkwijze (een fout die is opgelost), dan volstaan
+één of twee zinnen: wat er is verholpen en waaraan de melder dat ziet.
+
+Zo ziet een goede werkinstructie eruit:
+
+> Hoi Sven,
+>
+> Zeker, hieronder kort de stappen voor het toevoegen van het EUDR TRACE-nummer:
+>
+> 1. Open de inkooporder en ga naar de inkooporderregel van het artikel.
+> 2. Open op die regel de Artikeltracering (Regel > Artikeltracering-regels).
+> 3. Voeg het EUDR TRACE-nummer toe als standaard artikeltracering. Dat is het
+>    serienummer, lotnummer (partijnummer) of pakketnummer, afhankelijk van de
+>    traceringscode van het artikel.
+> 4. Sluit de pagina. Het nummer staat dan op de inkooporderregel en wordt
+>    meegenomen naar het inkooporderarchief en de geboekte inkoopfactuur.
+>
+> Over het inboeken van deze orders: dat pak ik met Marjolijn op en ik kom
+> daar apart op terug.
+
 ## Uitvoer
 
 Begin met één regel: hoeveel tickets bekeken, hoeveel vragen iets van Dennis.
