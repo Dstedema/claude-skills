@@ -36,13 +36,9 @@ machine from this repo; updates arrive via `git pull` + `/plugin update`.
   Set it once per machine in `/config` (or `/plugin configure
   trilium-vault@jarvis`): `trilium_url`, `trilium_token` (kept in Claude Code's
   secure storage), `notes_dir` (the note at the root that new notes go under,
-  default `jarvis`) and `jarvis_dir`. Restart Claude Code after a change.
-  With `jarvis_dir` set to a Jarvis checkout that has the AL indexer
-  (`src/tools/code/al`) and its `node_modules`, a `git push` in a Business
-  Central AL repo (an `app.json` in the root) runs `npm run al:index` there in
-  the background, so the "AL Codebases" tree in Trilium follows the shared code.
-  Log: `~/.cache/trilium-vault/al-index-<repo>.log` (Windows:
-  `%LOCALAPPDATA%\trilium-vault`).
+  default `jarvis`). Restart Claude Code after a change.
+  The "AL Codebases" tree in Trilium is kept in step with main of the AL repos
+  by JARVIS itself (every few minutes), not by a hook here.
   In JARVIS, Instellingen → Vault sets the address, the token and the notes
   note at every start.
   **Open points.** Three more tools keep one list of what sessions leave for
