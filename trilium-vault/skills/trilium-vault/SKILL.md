@@ -51,10 +51,9 @@ new note where its kind belongs by giving `create_note` that note's id as
 
 **AL Codebases** is reference, generated from code: one note per object of
 each Business Central app, for looking up what is live and how it interacts.
-Don't write session or decision notes there. After a `git push` in an AL repo
-the hook `al-index-on-push.js` reindexes that repo in the background through
-the JARVIS indexer (setting **jarvis_dir**); the hook says so, or says why it
-didn't. If it didn't, run `npm run al:index -- <repo>` in Jarvis.
+Don't write session or decision notes there. JARVIS keeps it in step with
+main of each AL repo: a few minutes after a push or a merge on main, the index
+follows. Code on a branch that isn't merged yet is not in it.
 
 ## Two rules (from the vault's `CLAUDE.md`; the hooks repeat them)
 
@@ -121,7 +120,7 @@ the token has to be set.
 ## Settings
 
 `/plugin configure trilium-vault@jarvis` (or `/config`): **trilium_url**,
-**trilium_token** (Trilium → Opties → ETAPI), **notes_dir** and **jarvis_dir**.
+**trilium_token** (Trilium → Opties → ETAPI) and **notes_dir**.
 Trilium's certificate is never checked: a self-signed one is fine. When Claude
 runs inside JARVIS, JARVIS sets these from its own Instellingen → Vault at
 every start.
